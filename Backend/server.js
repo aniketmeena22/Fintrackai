@@ -3,8 +3,10 @@ import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
+import Transaction from './models/Transaction.js';
 import dns from 'dns';
 
+// DNS configuration
 dns.setServers([
   '1.1.1.1',
   '8.8.8.8'
@@ -13,10 +15,7 @@ dns.setServers([
 dotenv.config();
 
 const app = express();
-
-const PORT = 5000;
-
-
+const PORT = process.env.PORT || 5000;
 
 // Middleware
 app.use(cors());
@@ -30,24 +29,100 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Get Transaction by ID (GET)
-app.get('/api/transactions/:id', (req, res) => {
-  const transactionId = req.params.id;
+// Get All Transactions (GET)
+app.get('/api/transactions', async (req, res) => {
+  try {
+    const transactions = await Transaction.find();
 
-  res.status(200).json({
-    message: 'Transaction ID received',
-    id: transactionId
-  });
+    res.status(200).json({
+      message: 'Transactions fetched successfully',
+      data: transactions
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      message: 'Failed to fetch transactions',
+      error: error.message
+    });
+  }
 });
 
+// Get Transaction by ID (GET)
+app.get('/api/transactions/:id', async (req, res) => {
+  try {
+    const transaction = await Transaction.findById(req.params.id);
+
+    if (!transaction) {
+      return res.status(404).json({
+        message: 'Transaction not found'
+      });
+    }
+
+    res.status(200).json({
+      message: 'Transaction fetched successfully',
+      data: transaction
+    });
+
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({
+        message: 'Invalid transaction ID'
+      });
+    }
+
+    res.status(500).json({
+      message: 'Failed to fetch transaction',
+      error: error.message
+    });
+  }
+});
+
+ // Update Transaction (PUT)
+app.put('/api/transactions/:id', async (req, res) => {
+  try {
+    const updatedTransaction = await Transaction.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      {
+        new: true,
+        runValidators: true
+      }
+    );
+
+    if (!updatedTransaction) {
+      return res.status(404).json({
+        message: 'Transaction not found'
+      });
+    }
+
+    res.status(200).json({
+      message: 'Transaction updated successfully',
+      data: updatedTransaction
+    });
+
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({
+        message: 'Invalid transaction ID'
+      });
+    }
+
+    res.status(500).json({
+      message: 'Failed to update transaction',
+      error: error.message
+    });
+  }
+});
+
+
 // Create Transaction (POST)
-app.post('/api/transactions', (req, res) => {
+app.post('/api/transactions', async (req, res) => {
   const transaction = req.body;
 
   // Check required fields
-  if (!transaction.title || !transaction.amount || !transaction.type) {
+  if (!transaction.title || !transaction.amount || !transaction.type || !transaction.category) {
     return res.status(400).json({
-      message: 'Title, amount and type are required'
+      message: 'Title, amount, type and category are required'
     });
   }
 
@@ -59,18 +134,62 @@ app.post('/api/transactions', (req, res) => {
   }
 
   // Check transaction type
-  if (transaction.type !== 'income' && transaction.type !== 'expense') {
+  if (
+    transaction.type !== 'income' &&
+    transaction.type !== 'expense'
+  ) {
     return res.status(400).json({
       message: 'Type must be income or expense'
     });
   }
 
-  console.log('Received transaction:', transaction);
+  // Save transaction in MongoDB
+  try {
+    const savedTransaction = await Transaction.create(transaction);
 
-  res.status(201).json({
-    message: 'Transaction received successfully',
-    data: transaction
-  });
+    res.status(201).json({
+      message: 'Transaction saved successfully',
+      data: savedTransaction
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      message: 'Failed to save transaction',
+      error: error.message
+    });
+  }
+});
+
+// Delete Transaction (DELETE)
+app.delete('/api/transactions/:id', async (req, res) => {
+  try {
+    const deletedTransaction = await Transaction.findByIdAndDelete(
+      req.params.id
+    );
+
+    if (!deletedTransaction) {
+      return res.status(404).json({
+        message: 'Transaction not found'
+      });
+    }
+
+    res.status(200).json({
+      message: 'Transaction deleted successfully',
+      data: deletedTransaction
+    });
+
+  } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(400).json({
+        message: 'Invalid transaction ID'
+      });
+    }
+
+    res.status(500).json({
+      message: 'Failed to delete transaction',
+      error: error.message
+    });
+  }
 });
 
 // Connect MongoDB and Start Server
